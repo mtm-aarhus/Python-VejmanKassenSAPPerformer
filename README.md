@@ -48,6 +48,14 @@ This robot processes creates invoices from the dispatcher. For each queue item, 
      * Stores SAP order number
    * Removes the temporary invoice CSV file.
    * If the case is a Vejman case, it updates the case to reflect that the invoice was sent.
+   * For a Henstilling with a PEZ UUID, it signs in with Visma Connect and adds an internal invoice comment in PEZ.
+
+## PEZ credentials in OpenOrchestrator
+
+| Name | Username | Password |
+|------|----------|----------|
+| `PEZUI` | PEZ username | PEZ password |
+| `PEZUISecret` | — | Base32 TOTP setup key for the PEZ account |
 
 
 ## Outputs and side effects

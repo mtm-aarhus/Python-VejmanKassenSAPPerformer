@@ -5,10 +5,12 @@ from typing import Optional
 import requests
 from datetime import datetime
 
+from pez_auth import PEZ, LoginError, login as pez_login
+
 
 @dataclass
 class PEZConfig:
-    base_url: str = "https://pez.giantleap.net"
+    base_url: str = PEZ
     x_bpid: str = "bp_aarhus"
     x_locale: str = "da"
 
@@ -21,9 +23,12 @@ class PEZClient:
     - Each call uses per-request headers like your old code, but session-level defaults still apply.
     """
 
-    def __init__(self, username: str, password: str, config: Optional[PEZConfig] = None) -> None:
+    def __init__(
+        self, username: str, password: str, config: Optional[PEZConfig] = None, *, totp_secret: str
+    ) -> None:
         self.username = username
         self.password = password
+        self.totp_secret = totp_secret
         self.config = config or PEZConfig()
 
         self.session = requests.Session()
@@ -60,58 +65,11 @@ class PEZClient:
     # ---------- Public API ----------
 
     def login(self) -> str:
-        """
-        Mimics your login flow and stores token + cookies in the session.
-        Call once per robot run (or lazy-call from other methods).
-        """
-        # 1) Load login page
-        r = self.session.get(
-            self._url("/login"),
-            headers={"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
-            timeout=30,
-        )
-        r.raise_for_status()
-
-        # 2) initiate-login
-        r = self.session.post(
-            self._url("/rest/public/initiate-login"),
-            json={"username": self.username},
-            headers={
-                "accept": "application/json, text/plain, */*",
-                "content-type": "application/json;charset=UTF-8",
-                "origin": self.config.base_url,
-                "referer": self._url("/login"),
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-
-        # 3) oauth token
-        r = self.session.post(
-            self._url("/rest/oauth/token"),
-            data={
-                "client_id": "web-client",
-                "grant_type": "password",
-                "username": self.username,
-                "password": self.password,
-            },
-            headers={
-                "accept": "application/json, text/plain, */*",
-                "content-type": "application/x-www-form-urlencoded",
-                "origin": self.config.base_url,
-                "referer": self._url("/login"),
-                "authorization": "Basic d2ViLWNsaWVudDp3ZWItY2xpZW50",
-            },
-            timeout=30,
-        )
-        r.raise_for_status()
-
-        data = r.json()
-        token = data.get("access_token")
-        if not token:
-            raise RuntimeError("PEZ login succeeded but access_token missing in response.")
-        self._access_token = token
-        return token
+        """Sign in with Visma Connect and store the PEZ access token."""
+        if self.config.base_url != PEZ:
+            raise LoginError("Visma Connect login requires the configured PEZ origin.")
+        self._access_token = pez_login(self.session, self.username, self.password, self.totp_secret)
+        return self._access_token
 
     def ensure_login(self) -> None:
         """Lazy-login helper."""

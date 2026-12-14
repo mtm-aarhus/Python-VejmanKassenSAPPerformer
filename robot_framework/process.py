@@ -82,11 +82,9 @@ def process(orchestrator_connection: OrchestratorConnection, queue_element: Queu
 
         # --- PEZ comment if case came from PEZ ---
         if pez_uuid:
-            pez_client = None
             pez_cred = orchestrator_connection.get_credential("PEZUI")
-
-            if pez_cred:
-                pez_client = PEZClient(pez_cred.username, pez_cred.password)
+            pez_totp_secret = orchestrator_connection.get_credential("PEZUISecret").password
+            pez_client = PEZClient(pez_cred.username, pez_cred.password, totp_secret=pez_totp_secret)
 
             orchestrator_connection.log_info(f"Sending PEZ comment for UUID {pez_uuid}")
 
