@@ -69,34 +69,19 @@ def process(orchestrator_connection: OrchestratorConnection, queue_element: Queu
     """, ordernumber, sql_id)
     conn.commit()
     os.remove(fakturafil)
-    if not vejmanid == "Henstilling":
+    if vejmanid != "Henstilling":
         update_case(vejmanid, vejmantoken)
-    else:
-        # Extract fields from SQL row
+    elif row.PEZUUID:
         pez_uuid = row.PEZUUID
-        tilladelsestype = row.TilladelsesType
-        totalpris = row.TotalPris
-        startdato = row.Startdato
-        slutdato = row.Slutdato
-        antal_dage = row.AntalDage
-
-        # --- PEZ comment if case came from PEZ ---
-        if pez_uuid:
-            pez_cred = orchestrator_connection.get_credential("PEZUI")
-            pez_totp_secret = orchestrator_connection.get_credential("PEZUISecret").password
-            pez_client = PEZClient(pez_cred.username, pez_cred.password, totp_secret=pez_totp_secret)
-
-            orchestrator_connection.log_info(f"Sending PEZ comment for UUID {pez_uuid}")
-
-            comment = pez_client.format_faktura_comment(
-                order_number=ordernumber,
-                tilladelsestype=tilladelsestype,
-                totalpris=totalpris,
-                startdato=startdato,
-                slutdato=slutdato,
-                antal_dage=antal_dage
-            )
-
-            pez_client.add_internal_comment(pez_uuid, comment)
-
-            orchestrator_connection.log_info("PEZ comment added successfully")
+        pez_client = PEZClient(orchestrator_connection)
+        orchestrator_connection.log_info(f"Sending PEZ comment for UUID {pez_uuid}")
+        comment = pez_client.format_faktura_comment(
+            order_number=ordernumber,
+            tilladelsestype=row.TilladelsesType,
+            totalpris=row.TotalPris,
+            startdato=row.Startdato,
+            slutdato=row.Slutdato,
+            antal_dage=row.AntalDage,
+        )
+        pez_client.add_internal_comment(pez_uuid, comment)
+        orchestrator_connection.log_info("PEZ comment added successfully")

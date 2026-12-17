@@ -5,7 +5,8 @@ from typing import Optional
 import requests
 from datetime import datetime
 
-from pez_auth import PEZ, LoginError, login as pez_login
+from pez_auth import PEZ
+from pez_token_cache import PEZTokenCache
 
 
 @dataclass
@@ -16,85 +17,27 @@ class PEZConfig:
 
 
 class PEZClient:
-    """
-    Stateful PEZ client:
-    - Holds one requests.Session() for the lifetime of the instance (cookies, keep-alive, headers).
-    - Logs in once and caches the access token.
-    - Each call uses per-request headers like your old code, but session-level defaults still apply.
-    """
+    """Post internal PEZ invoice comments using the shared token cache."""
 
-    def __init__(
-        self, username: str, password: str, config: Optional[PEZConfig] = None, *, totp_secret: str
-    ) -> None:
-        self.username = username
-        self.password = password
-        self.totp_secret = totp_secret
+    def __init__(self, orchestrator_connection, config: Optional[PEZConfig] = None) -> None:
         self.config = config or PEZConfig()
-
-        self.session = requests.Session()
-        # Browser-like defaults (same idea as your old code)
-        self.session.headers.update({
-            "accept-language": "en-US,en;q=0.9,en-AU;q=0.8,en-CA;q=0.7,en-IN;q=0.6,en-IE;q=0.5,en-NZ;q=0.4,en-GB-oxendict;q=0.3,en-GB;q=0.2,en-ZA;q=0.1",
-            "sec-ch-ua": '"Not:A-Brand";v="99", "Microsoft Edge";v="145", "Chromium";v="145"',
-            "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": '"Windows"',
-            "user-agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/145.0.0.0 Safari/537.36 Edg/145.0.0.0"
-            ),
-        })
-
-        self._access_token: Optional[str] = None
-
-    # ---------- Internal helpers ----------
-
-    def _url(self, path: str) -> str:
-        return f"{self.config.base_url}{path}"
-
-    def _auth_headers(self) -> dict:
-        if not self._access_token:
-            raise RuntimeError("PEZ client is not authenticated. Call login() first.")
-        return {
-            "accept": "application/json, text/plain, */*",
-            "authorization": f"Bearer {self._access_token}",
-            "x-bpid": self.config.x_bpid,
-            "x-gltlocale": self.config.x_locale,
-        }
-
-    # ---------- Public API ----------
-
-    def login(self) -> str:
-        """Sign in with Visma Connect and store the PEZ access token."""
-        if self.config.base_url != PEZ:
-            raise LoginError("Visma Connect login requires the configured PEZ origin.")
-        self._access_token = pez_login(self.session, self.username, self.password, self.totp_secret)
-        return self._access_token
-
-    def ensure_login(self) -> None:
-        """Lazy-login helper."""
-        if not self._access_token:
-            self.login()
+        self.token_cache = PEZTokenCache(orchestrator_connection)
 
     def add_internal_comment(self, case_uuid: str, comment: str) -> None:
-        """
-        Adds a single internal comment to a case.
-        Uses same session (cookies) and same token (Authorization) every time.
-        """
-        self.ensure_login()
-
-        url = self._url(f"/rest/tickets/cases/{case_uuid}/comments")
-        payload = {"comment": comment, "isInternal": True}
-
+        url = f"{self.config.base_url}/rest/tickets/cases/{case_uuid}/comments"
         headers = {
-            **self._auth_headers(),
+            "accept": "application/json, text/plain, */*",
+            "x-bpid": self.config.x_bpid,
+            "x-gltlocale": self.config.x_locale,
             "content-type": "application/json;charset=UTF-8",
             "priority": "u=1, i",
         }
-
-        r = self.session.post(url, headers=headers, json=payload, timeout=30)
-        r.raise_for_status()
-
+        with requests.Session() as session:
+            response = self.token_cache.request(
+                session, "POST", url, headers=headers,
+                json={"comment": comment, "isInternal": True}, timeout=30,
+            )
+            response.raise_for_status()
 
     @staticmethod
     def format_faktura_comment(

@@ -64,6 +64,20 @@ This robot processes creates invoices from the dispatcher. For each queue item, 
 * Database updates for processed invoices.
 * Optional case update to reflect “invoice sent”.
 
+## Shared PEZ token cache
+
+Run `setup_pez_token_cache.sql` from the TilsynRefresh repository once in the
+shared `PYORCHESTRATOR` database before deploying the three robots. Each robot
+connects using Windows authentication and the `SqlServer` OpenOrchestrator
+constant. Its Windows identity needs SELECT, INSERT, and UPDATE on
+`dbo.PEZTokenCache`. All three use the same OpenOrchestrator encryption key and
+the existing `PEZUI` and `PEZUISecret` credentials.
+
+PEZ access and refresh tokens are encrypted together in the `PEZAccessToken` row.
+A SQL Server application lock allows one robot at a time to renew that row.
+The robots use Visma's `expires_in` and renew 90 seconds before expiry. They try
+the refresh token first and use Visma 2FA if the refresh grant is rejected.
+
 # Robot-Framework V4
 
 This repo is meant to be used as a template for robots made for [OpenOrchestrator](https://github.com/itk-dev-rpa/OpenOrchestrator) v2.
